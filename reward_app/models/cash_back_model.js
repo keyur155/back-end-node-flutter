@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
 const cashbackSchema = new mongoose.Schema({
     userId: { type: String, required: true },
@@ -10,4 +10,4 @@ const cashbackSchema = new mongoose.Schema({
   
   const Cashback = mongoose.model('Cashback', cashbackSchema);
   
-  module.exports = Cashback;
+  export default Cashback;

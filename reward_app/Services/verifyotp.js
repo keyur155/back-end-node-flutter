@@ -1,5 +1,5 @@
-const fetch = require('node-fetch');
-require('dotenv').config();
+import fetch from 'node-fetch';
+import 'dotenv/config';
 
 async function verifyOtp(phoneNumber , enteredOTP) {
   try {
@@ -30,4 +30,4 @@ async function verifyOtp(phoneNumber , enteredOTP) {
   }
 }
 
-module.exports = verifyOtp;
+export default verifyOtp;

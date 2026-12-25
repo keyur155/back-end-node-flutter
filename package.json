@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "A new Flutter project.",
   "main": "app.js",
+  "type": "module",
   "directories": {
     "lib": "lib",
     "test": "test"
@@ -27,8 +28,10 @@
     "msg91": "^2.2.4",
     "multer": "^1.4.5-lts.1",
     "nodemailer": "^6.9.16",
-    "nodemon": "^3.1.0",
     "radis": "^2.0.0",
     "redis": "^4.7.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
   }
 }

@@ -1,6 +1,6 @@
 
-const mongoose = require("mongoose");
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 
 const VoucherCreatedSchema = new mongoose.Schema({
 
@@ -72,4 +72,4 @@ is_redeemed:{
 
 const VoucherCredited = mongoose.model('VoucherCredited', VoucherCreatedSchema);
 
-module.exports = VoucherCredited;
+export default VoucherCredited;

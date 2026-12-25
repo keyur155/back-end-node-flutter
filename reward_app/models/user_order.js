@@ -1,5 +1,5 @@
-const mongoose = require("mongoose");
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 
 const OrderGeneratedSchema = new mongoose.Schema({
 
@@ -69,4 +69,4 @@ const OrderGeneratedSchema = new mongoose.Schema({
 
 const OrderGenerated = mongoose.model('OrderGenerated', OrderGeneratedSchema);
 
-module.exports = OrderGenerated;
+export default OrderGenerated;

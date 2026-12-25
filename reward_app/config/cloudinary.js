@@ -1,4 +1,4 @@
-const cloudinary = require('cloudinary').v2;
+import { v2 as cloudinary } from 'cloudinary';
 
 cloudinary.config({
     cloud_name: 'daeqtblkw', // Replace with your Cloudinary cloud name
@@ -6,4 +6,4 @@ cloudinary.config({
     api_secret: 'SIRPzC_Lj8Eo-kpC74OfbndV1lU', // Replace with your Cloudinary API secret
   });
 
-  module.exports = cloudinary;
+  export default cloudinary;

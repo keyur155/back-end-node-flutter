@@ -1,7 +1,7 @@
 // Import necessary modules
-const fetch = require('node-fetch');
-const nodemailer = require('nodemailer');
-require('dotenv').config();
+import fetch from 'node-fetch';
+import nodemailer from 'nodemailer';
+import 'dotenv/config';
 // Function to send OTP using Msg91 API
 // async function sendOtp(phoneNumber) {
 //   try {
@@ -36,19 +36,19 @@ async function sendOtp(target, type) {
   try {
     const otp = generateOTP();
     console.log('Generated OTP:', otp);
-    console.log(target);
+    console.log(target, type);
     if (type === 'phone') {
       console.log("type is phone");
       const apiKey = process.env.MSG91_AUTH_KEY; // Replace this with your Msg91 API key
       const templateId = process.env.MSG91_SENDER_ID; // Replace this with your Msg91 template ID
-
+      const url = process.env.MSG91_URL;
       const data = new URLSearchParams();
       data.append('mobile', target);
       data.append('authkey', apiKey);
       data.append('otp', otp);
       data.append('template_id', templateId);
 
-      const msg91Response = await fetch('https://control.msg91.com/api/v5/otp', {
+      const msg91Response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -99,5 +99,5 @@ function generateOTP() {
   return Math.floor(1000 + Math.random() * 9000);
 }
 
-module.exports = sendOtp;
+export default sendOtp;
 

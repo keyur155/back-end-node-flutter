@@ -1,6 +1,7 @@
-const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
+import { fileURLToPath } from 'node:url';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 
 // Memory storage for web uploads
 const memoryStorage = multer.memoryStorage();
@@ -8,7 +9,7 @@ const memoryStorage = multer.memoryStorage();
 // Disk storage for mobile uploads
 const diskStorage = multer.diskStorage({
     destination: function (req, file, cb) {
-        const uploadPath = path.join(__dirname, '../uploads');
+        const uploadPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../uploads');
 
         // Check if the directory exists, if not, create it
         if (!fs.existsSync(uploadPath)) {
@@ -34,16 +35,16 @@ const upload = (req, res, next) => {
     multerUpload(req, res, next);
 };
 
-module.exports = upload;
+export default upload;
 
-// const multer = require('multer');
-// const path = require('path');
-// const fs = require('fs');
+// import multer from 'multer';
+// import path from 'path';
+// import fs from 'fs';
 
 // const storage = multer.diskStorage({
 
 //     destination: function (req, file, cb) {
-//         const uploadPath = path.join(__dirname, '../uploads');
+//         const uploadPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../uploads');
     
 //     // Check if the directory exists, if not, create it
 //     if (!fs.existsSync(uploadPath)) {
@@ -59,4 +60,4 @@ module.exports = upload;
 
 // });
 // const upload =multer({storage :storage});
-// module.exports = upload;
+// export default upload;

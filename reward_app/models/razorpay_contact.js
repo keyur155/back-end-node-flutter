@@ -1,6 +1,6 @@
 
-const mongoose = require('mongoose');
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 const contactSchema = new mongoose.Schema({
     user: {
        type: mongoose.Schema.Types.ObjectId,
@@ -31,4 +31,4 @@ const contactSchema = new mongoose.Schema({
 
 const UsecontactSchema= mongoose.model('contactSchema', contactSchema);
 
-module.exports = UsecontactSchema;
+export default UsecontactSchema;

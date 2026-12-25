@@ -1,5 +1,5 @@
-const mongoose =require("mongoose");
-const contact_id =require("./razorpay_contact")
+import mongoose from 'mongoose';
+import contact_id from './razorpay_contact.js';
 
 // const fundAccountSchema = mongoose.Schema({
 
@@ -40,4 +40,4 @@ const fundAccountSchema = new mongoose.Schema({
 }, { timestamps: true });  // Fixed: should be timestamps: true
 
 // Export the model
-module.exports = mongoose.model('FundAccount', fundAccountSchema);
+export default mongoose.model('FundAccount', fundAccountSchema);

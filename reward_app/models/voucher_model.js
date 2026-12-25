@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from 'mongoose';
 
 
 const voucherSchema = new mongoose.Schema(
@@ -43,6 +43,6 @@ const voucherSchema = new mongoose.Schema(
 
 const Vouchers = mongoose.model('Vouchers', voucherSchema);
 
-module.exports = Vouchers;
+export default Vouchers;
         
     

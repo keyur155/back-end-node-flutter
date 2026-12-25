@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
 const orderCounterSchema = new mongoose.Schema({
   count: {
@@ -14,4 +14,4 @@ const orderCounterSchema = new mongoose.Schema({
 
 const OrderCounter = mongoose.model('OrderCounter', orderCounterSchema);
 
-module.exports = OrderCounter;
+export default OrderCounter;

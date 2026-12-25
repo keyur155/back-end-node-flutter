@@ -1,6 +1,6 @@
 
 
-const mongoose =require('mongoose');
+import mongoose from 'mongoose';
 
 const paymentSuccessSchema = new mongoose.Schema(
     {
@@ -37,7 +37,7 @@ const paymentSuccessSchema = new mongoose.Schema(
 )
 
 const PaymentSuccess = mongoose.model('PaymentSuccess', paymentSuccessSchema);
-module.exports = PaymentSuccess;
+export default PaymentSuccess;
 // request received payout { fundAccount_id: 'fa_P6QFFvATOEf1cD', amount: 10 }
 // {"id":"pout_P9DBGquXEh6ewy","entity":"payout","fund_account_id":"fa_P6QFFvATOEf1cD","amount":1000,
 // "currency":"INR","notes":{"random_key_1":"Make it so.","random_key_2":"Tea. Earl Grey. Hot."},"fees":236,"tax":36,"status":

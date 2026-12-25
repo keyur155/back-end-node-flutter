@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
 // Define the ProductCounter schema
 const productCounterSchema = new mongoose.Schema({
@@ -124,9 +124,9 @@ productSchema.pre('save', async function(next) {
 
 // Export the product model
 const product_info = mongoose.model('product_info', productSchema);
-module.exports = product_info;
-// const mongoose = require('mongoose');
-// const Category = require('./category_model');
+export default product_info;
+// import mongoose from 'mongoose';
+// import Category from './category_model.js';
 
 // const productcounterSchema = new mongoose.Schema({
 //   _id: {
@@ -242,4 +242,4 @@ module.exports = product_info;
 
 // // export const product_info = mongoose.model('product_info', product);
 // const product_info = mongoose.model('product_info',productSchema);
-// module.exports = product_info;
+// export default product_info;

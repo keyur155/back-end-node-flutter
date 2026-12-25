@@ -1,1 +1,3 @@
-const mongoose = require("");
+import mongoose from 'mongoose';
+
+export default mongoose;

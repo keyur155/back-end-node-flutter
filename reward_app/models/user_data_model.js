@@ -1,6 +1,6 @@
 
-const mongoose = require('mongoose');
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 const userdataSchema = new mongoose.Schema({
     user: {
        type: mongoose.Schema.Types.ObjectId,
@@ -36,4 +36,4 @@ const userdataSchema = new mongoose.Schema({
 
 const User_Data = mongoose.model('User_Data', userdataSchema);
 
-module.exports = User_Data;
+export default User_Data;

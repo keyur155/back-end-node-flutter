@@ -1,5 +1,5 @@
-const mongoose = require("mongoose");
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 
 const userPurchaseSchema =new mongoose.Schema({
     user: {
@@ -28,5 +28,5 @@ const userPurchaseSchema =new mongoose.Schema({
 });
 
 const UserPurchase = mongoose.model('UserPurchase', userPurchaseSchema);
-module.exports = UserPurchase;
+export default UserPurchase;
 

@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
 const paymentFailureSchema = new mongoose.Schema({
     user: {
@@ -27,4 +27,4 @@ const paymentFailureSchema = new mongoose.Schema({
 });
 
 const PaymentFailure = mongoose.model('PaymentFailure', paymentFailureSchema);
-module.exports = PaymentFailure;
+export default PaymentFailure;

@@ -1,5 +1,5 @@
-const mongoose = require('mongoose');
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 const esgSchema = mongoose.Schema({
     user: {
         type: mongoose.Schema.Types.ObjectId,
@@ -34,6 +34,6 @@ const esgSchema = mongoose.Schema({
 
 const ESG = mongoose.model('ESG', esgSchema);
 
-module.exports = ESG;
+export default ESG;
 
 

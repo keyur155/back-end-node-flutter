@@ -1,5 +1,5 @@
-const mongoose = require("mongoose");
-const AutoIncrement = require("mongoose-sequence")(mongoose);
+import mongoose from 'mongoose';
+import AutoIncrement from 'mongoose-sequence';(mongoose);
 
 const voucherCategoriesSchema = new mongoose.Schema({
     voucher_id:{
@@ -27,4 +27,4 @@ const voucherCategoriesSchema = new mongoose.Schema({
 
 const VoucherCategory = mongoose.model('VoucherCategory', voucherCategoriesSchema);
 
-module.exports = VoucherCategory;
+export default VoucherCategory;

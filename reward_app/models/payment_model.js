@@ -1,5 +1,5 @@
-const mongoose = require('mongoose');
-const User = require('./user_model.js');
+import mongoose from 'mongoose';
+import User from './user_model.js';
 
 const paymentSchema = new mongoose.Schema({
     userId: { type: String, required: true },
@@ -12,4 +12,4 @@ const paymentSchema = new mongoose.Schema({
   });
   
   const Payment = mongoose.model('Payment', paymentSchema);
-  module.exports = Payment;
+  export default Payment;
