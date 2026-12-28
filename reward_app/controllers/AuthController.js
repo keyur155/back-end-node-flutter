@@ -205,6 +205,11 @@ resendOTP: async(req, res)=>{
       console.error(error);
       return res.status(500).json({ message : 'Internal server error' });
     }
+},
+
+index : async(req,res) => {
+ 
+res.status(200).json({ message: 'Token is valid', success: true });
 }
 
 
