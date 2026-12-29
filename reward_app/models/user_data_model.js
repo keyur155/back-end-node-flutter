@@ -9,7 +9,7 @@ const userdataSchema = new mongoose.Schema({
      },
     phoneNumber:{
         type: Number,
-        require: true
+        required: true
      },
     echoCoins: {
        type: Number,

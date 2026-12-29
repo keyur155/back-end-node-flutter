@@ -6,172 +6,209 @@ import UserPurchase from "../models/purchase_history.js";
 import User from "../models/user_model.js";
 import VoucherCredited from "../models/user_vouchers.js";
 import redisService from "../Services/redisService.js";
-const { generateKey, redisClient } = redisService;
+import {
+  buildUserScopedRequest,
+  isValidObjectIdString,
+  resolveAuthorizedUserId,
+} from "../utils/authUser.js";
+import { generateNextOrderId } from "../utils/orderCounter.js";
+import { runInTransaction } from "../utils/runInTransaction.js";
 
-const voucherController = {
-  getVouchersCategories: async (req, res) => {
-    try {
-      console.log("in get voucher sections");
-      const key = generateKey(req);
-      const catched = await redisClient.get(key);
-      console.log("catched order admin data", catched);
-      if (catched) {
-        const cachedData = JSON.parse(catched);
-        console.log("in if block", cachedData);
+const { generateKey, safeGet, safeSet } = redisService;
 
-        return res.status(200).json(cachedData);
-      }
-      const categories = await Category.find().select("name"); // Adjust fields as needed
-      await redisClient.set(key, JSON.stringify(categories));
-      res.status(200).json(categories);
-    } catch (error) {
-      console.error("Error fetching categories:", error);
-      res
-        .status(500)
-        .json({ success: false, message: "Failed to fetch categories" });
-    }
-  },
-
-  getProductInfo: async (req, res) => {
-    console.log("request received product info");
-    try {
-      const key = generateKey(req);
-      const catched = await redisClient.get(key);
-      console.log("catched product-info data", catched);
-      if (catched) {
-        const cachedData = JSON.parse(catched);
-        console.log("in if block", cachedData);
-
-        return res.status(200).json(cachedData);
-      }
-      const products = await product_info.find(); // Adjust fields as needed
-      await redisClient.set(key, JSON.stringify(products));
-      res.status(200).json(products);
-    } catch (error) {
-      console.error("Error fetching products:", error);
-      res
-        .status(500)
-        .json({ success: false, message: "Failed to fetch products" });
-    }
-  },
-
-  getVouchers: async (req, res) => {
-    try {
-      const key = generateKey(req);
-      const catched = await redisClient.get(key);
-      console.log("catched vouchers data", catched);
-      // if(catched){
-      //   const cachedData = JSON.parse(catched);
-      //   console.log("in if block", cachedData);
-
-      //   return res.status(200).json(cachedData)
-      // }
-
-      const userId = req.query.userid; // Correctly scoped and declared
-      console.log(userId);
-      const vouchers = await VoucherCredited.find({ user: userId }).exec();
-      await redisClient.set(key, JSON.stringify(vouchers));
-      // console.log(vouchers);
-      res.status(200).json(vouchers);
-    } catch (error) {
-      console.error("Error fetching vouchers:", error);
-      res.status(500).json({ error: "Internal Server Error" });
-    }
-  },
-
-  checkOutVoucher:async(req, res) =>{
-    console.log("request received and user id is", req.query.userid);
-  const userId = req.query.userid;
-  const {
-    product_price,
-    voucher_id,
-    category,
-    brand,
-    offer,
-    voucher_code,
-    imagePath
-  } = req.body;
-
-  try {
-    const user = await User.findOne({ _id: userId });
-
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const current_coins = user.echoCoins;
-
-    if (current_coins < product_price) {
-      return res.status(400).json({ error: 'Insufficient funds' });
-    }
-
-    const available_coins = current_coins - product_price;
-
-    // Update user's echoCoins 
-    user.echoCoins = available_coins;
-    await user.save();
-
-    // Generate order ID
-    const today = new Date();
-    const dateString = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
-
-    let orderCounter = await OrderCounter.findOne({ date: dateString });
-
-    if (!orderCounter) {
-      orderCounter = new OrderCounter({ date: dateString, count: 0 });
-    }
-
-    orderCounter.count += 1;
-    await orderCounter.save();
-
-    // Construct order ID
-    const orderIdPrefix = `${today.getDate()}${today.getMonth() + 1}${today.getFullYear()}`;
-    const orderId = `${orderIdPrefix}${String(orderCounter.count).padStart(3, '0')}`;
-
-    // Set voucher validity dates
-    const valid_from = new Date();
-    const valid_until = new Date();
-    valid_until.setDate(valid_from.getDate() + 7);
-
-    // Create a new VoucherCredited entry
-    const voucher = new VoucherCredited({
-      user: userId,
-      voucher_id,
-      brand,
-      voucher_code,
-      category,
-      order_id: orderId,
-      product_price,
-      valid_from,
-      valid_until,
-      offer,
-      transaction_id: new mongoose.Types.ObjectId().toString(),
-      is_active: true,
-      is_redeemed: false,
-      imagePath,
-      Date: new Date()
-    });
-
-    await voucher.save();
-
-    // Record user purchase
-    const userPurchase = new UserPurchase({
-      user: userId,
-      ecoCoins: product_price.toString(),
-      productName: brand,
-      transaction_id: voucher.transaction_id,
-      createdAt: new Date()
-    });
-
-    await userPurchase.save();
-
-    res.status(200).json({ success: true, message: 'Payment deducted and voucher added successfully', orderId :orderId });
-
-  } catch (error) {
-    console.error('Error processing voucher:', error);
-    res.status(500).json({ error: 'Internal Server Error' });
+class FinancialError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
+}
+
+const findCatalogItemById = async (CatalogModel, rawId) => {
+  if (isValidObjectIdString(rawId)) {
+    return CatalogModel.findById(rawId.trim());
   }
+  if (typeof rawId === "string" && rawId.trim()) {
+    return CatalogModel.findOne({ productId: rawId.trim() });
+  }
+  if (typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId > 0) {
+    return CatalogModel.findOne({ productId: String(rawId) });
+  }
+  return null;
 };
 
+const createVoucherController = (overrides = {}) => {
+  const CategoryModel = overrides.Category ?? Category;
+  const OrderCounterModel = overrides.OrderCounter ?? OrderCounter;
+  const CatalogModel = overrides.Catalog ?? product_info;
+  const UserPurchaseModel = overrides.UserPurchase ?? UserPurchase;
+  const UserModel = overrides.User ?? User;
+  const VoucherCreditedModel = overrides.VoucherCredited ?? VoucherCredited;
+  const withTransaction = overrides.runInTransaction ?? runInTransaction;
+
+  return {
+    getVouchersCategories: async (req, res) => {
+      try {
+        const key = generateKey(req);
+        const catched = await safeGet(key);
+        if (catched) {
+          const cachedData = JSON.parse(catched);
+          return res.status(200).json(cachedData);
+        }
+        const categories = await CategoryModel.find().select("name");
+        await safeSet(key, JSON.stringify(categories));
+        return res.status(200).json(categories);
+      } catch (error) {
+        console.error("Error fetching categories:", error?.name || "Error");
+        return res
+          .status(500)
+          .json({ success: false, message: "Failed to fetch categories" });
+      }
+    },
+
+    getProductInfo: async (req, res) => {
+      try {
+        const key = generateKey(req);
+        const catched = await safeGet(key);
+        if (catched) {
+          const cachedData = JSON.parse(catched);
+          return res.status(200).json(cachedData);
+        }
+        const products = await CatalogModel.find();
+        await safeSet(key, JSON.stringify(products));
+        return res.status(200).json(products);
+      } catch (error) {
+        console.error("Error fetching products:", error?.name || "Error");
+        return res
+          .status(500)
+          .json({ success: false, message: "Failed to fetch products" });
+      }
+    },
+
+    getVouchers: async (req, res) => {
+      const auth = resolveAuthorizedUserId(req);
+      if (!auth.ok) {
+        return res.status(auth.status).json({ error: auth.message });
+      }
+      const userId = auth.userId;
+
+      try {
+        const key = generateKey(buildUserScopedRequest(req, userId));
+        await safeGet(key);
+
+        const vouchers = await VoucherCreditedModel.find({ user: userId }).exec();
+        await safeSet(key, JSON.stringify(vouchers));
+        return res.status(200).json(vouchers);
+      } catch (error) {
+        console.error("Error fetching vouchers:", error?.name || "Error");
+        return res.status(500).json({ error: "Internal Server Error" });
+      }
+    },
+
+    checkOutVoucher: async (req, res) => {
+      const auth = resolveAuthorizedUserId(req);
+      if (!auth.ok) {
+        return res.status(auth.status).json({ error: auth.message });
+      }
+      const userId = auth.userId;
+
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { voucher_id, offer, voucher_code, imagePath, brand, category } = body;
+
+      if (voucher_id === undefined || voucher_id === null || voucher_id === "") {
+        return res.status(400).json({ error: "voucher_id is required" });
+      }
+
+      try {
+        // Authoritative server-side catalog lookup (ignores client product_price).
+        const catalogItem = await findCatalogItemById(CatalogModel, voucher_id);
+        if (!catalogItem) {
+          return res.status(404).json({ error: "Voucher product not found" });
+        }
+
+        const unitPrice = Number(catalogItem.price);
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+          return res.status(400).json({ error: "Invalid voucher price configuration" });
+        }
+
+        const resolvedBrand = catalogItem.name || brand;
+        const resolvedCategory = catalogItem.category || category;
+        const resolvedImagePath = catalogItem.imageUrl || imagePath;
+
+        const orderId = await withTransaction(async (session) => {
+          const updatedUser = await UserModel.findOneAndUpdate(
+            { _id: userId, echoCoins: { $gte: unitPrice } },
+            { $inc: { echoCoins: -unitPrice } },
+            { new: true, session }
+          );
+
+          if (!updatedUser) {
+            const existsQuery = UserModel.findOne({ _id: userId });
+            const exists = existsQuery?.session
+              ? await existsQuery.session(session)
+              : await existsQuery;
+            if (!exists) {
+              throw new FinancialError(404, "User not found");
+            }
+            throw new FinancialError(400, "Insufficient funds");
+          }
+
+          const nextOrderId = await generateNextOrderId(OrderCounterModel, { session });
+
+          const valid_from = new Date();
+          const valid_until = new Date();
+          valid_until.setDate(valid_from.getDate() + 7);
+          const transaction_id = new mongoose.Types.ObjectId().toString();
+
+          const voucher = new VoucherCreditedModel({
+            user: userId,
+            voucher_id,
+            brand: resolvedBrand,
+            voucher_code,
+            category: resolvedCategory,
+            order_id: nextOrderId,
+            product_price: unitPrice,
+            valid_from,
+            valid_until,
+            offer,
+            transaction_id,
+            is_active: true,
+            is_redeemed: false,
+            imagePath: resolvedImagePath,
+            Date: new Date(),
+          });
+
+          await voucher.save({ session });
+
+          const userPurchase = new UserPurchaseModel({
+            user: userId,
+            ecoCoins: unitPrice.toString(),
+            productName: resolvedBrand,
+            transaction_id,
+            createdAt: new Date(),
+          });
+
+          await userPurchase.save({ session });
+
+          return nextOrderId;
+        });
+
+        return res.status(200).json({
+          success: true,
+          message: "Payment deducted and voucher added successfully",
+          orderId,
+        });
+      } catch (error) {
+        if (error instanceof FinancialError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        console.error("Error processing voucher:", error?.name || "Error");
+        return res.status(500).json({ error: "Internal Server Error" });
+      }
+    },
+  };
+};
+
+const voucherController = createVoucherController();
+
+export { createVoucherController };
 export default voucherController;

@@ -1,51 +1,29 @@
-// Import necessary modules
-import fetch from 'node-fetch';
+import { randomInt } from 'node:crypto';
 import nodemailer from 'nodemailer';
-import 'dotenv/config';
-// Function to send OTP using Msg91 API
-// async function sendOtp(phoneNumber) {
-//   try {
-//     const apiKey = process.env.MSG91_AUTH_KEY; // Replace this with your Msg91 API key
-//     const templateId = process.env.MSG91_SENDER_ID; // Replace this with your Msg91 template ID
-//     const otp = generateOTP(); // Assuming you have a function to generate OTP
-//     console.log('Generated OTP:', otp);
-//     const data = new URLSearchParams();
-//     data.append('mobile', phoneNumber);
-//     data.append('authkey', apiKey);
-//     data.append('otp', otp);
-//     data.append('template_id', templateId);
+import { getEnv } from '../../config/env.js';
 
-//     const msg91Response = await fetch('https://control.msg91.com/api/v5/otp', {
-//       method: 'POST',
-//       headers: {
-//         'Content-Type': 'application/x-www-form-urlencoded',
-//       },
-//       body: data,
-//     });
+const OTP_REQUEST_TIMEOUT_MS = 10000;
 
-//     const responseData = await msg91Response.json();
-//     console.log(responseData); // Log the response from Msg91 API
-//     return responseData; // Return the response from Msg91 API
-//   } catch (error) {
-//     console.error(error);
-//     throw new Error('Failed to send OTP');
-//   }
-// }
+function generateOTP() {
+  // Cryptographically secure 4-digit OTP (1000..9999 inclusive)
+  return randomInt(1000, 10000);
+}
 
 async function sendOtp(target, type) {
   try {
     const otp = generateOTP();
-    console.log('Generated OTP:', otp);
-    console.log(target, type);
+    const env = getEnv();
+
     if (type === 'phone') {
-      console.log("type is phone");
-      const apiKey = process.env.MSG91_AUTH_KEY; // Replace this with your Msg91 API key
-      const templateId = process.env.MSG91_SENDER_ID; // Replace this with your Msg91 template ID
-      const url = process.env.MSG91_URL;
+      const { authKey: apiKey, senderId: templateId, url } = env.msg91;
+      if (!apiKey || !templateId || !url) {
+        throw new Error('MSG91 configuration is incomplete');
+      }
+
       const data = new URLSearchParams();
       data.append('mobile', target);
       data.append('authkey', apiKey);
-      data.append('otp', otp);
+      data.append('otp', String(otp));
       data.append('template_id', templateId);
 
       const msg91Response = await fetch(url, {
@@ -54,50 +32,45 @@ async function sendOtp(target, type) {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: data,
+        signal: AbortSignal.timeout(OTP_REQUEST_TIMEOUT_MS),
       });
 
       const responseData = await msg91Response.json();
-      console.log(responseData); // Log the response from Msg91 API
-
       if (responseData.type !== 'success') {
         throw new Error('Failed to send OTP via phone');
       }
     } else if (type === 'email') {
-    console.log('EMAIL_USER:', process.env.EMAIL_USER);
-    console.log('EMAIL_PASSWORD:', process.env.EMAIL_PASSWORD);
+      const { user: emailUser, password: emailPassword } = env.email;
+      if (!emailUser || !emailPassword) {
+        throw new Error('Email configuration is incomplete');
+      }
+
       const transporter = nodemailer.createTransport({
-        service: 'Gmail', // or your preferred email service
+        service: 'Gmail',
         auth: {
-          user: process.env.EMAIL_USER, // replace with your email
-          pass:process.env.EMAIL_PASSWORD, // replace with your email password
+          user: emailUser,
+          pass: emailPassword,
         },
       });
 
       const mailOptions = {
-        from: process.env.EMAIL_USER,
+        from: emailUser,
         to: target,
-        subject: 'Your  OTP Verification code',
+        subject: 'Your OTP Verification code',
         text: `Your OTP code is ${otp}`,
       };
 
       await transporter.sendMail(mailOptions);
-      console.log(`OTP sent to email: ${target}`);
     } else {
       throw new Error('Invalid type specified');
     }
 
-    return { type: 'success', otp: otp }; // Include OTP in the response for saving in DB
+    return { type: 'success', otp };
   } catch (error) {
-    console.error(error);
+    console.error('OTP send failed:', error?.name || 'Error');
     throw new Error('Failed to send OTP');
   }
 }
-// Function to generate OTP
-function generateOTP() {
-  // Your OTP generation logic here
-  // For simplicity, let's assume it generates a 6-digit random number
-  return Math.floor(1000 + Math.random() * 9000);
-}
 
+export { generateOTP };
 export default sendOtp;
-

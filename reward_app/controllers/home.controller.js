@@ -1,56 +1,65 @@
 import ESG from "../models/esg_model.js";
 import User from "../models/user_model.js";
-import redisService from '../Services/redisService.js';
-const { generateKey, redisClient } = redisService;
+import redisService from "../Services/redisService.js";
+import { buildUserScopedRequest, resolveAuthorizedUserId } from "../utils/authUser.js";
+
+const { generateKey, safeGet, safeSet } = redisService;
+
 const HomeController = {
-  //  for retriving esg data
   getEsgData: async (req, res) => {
-    console.log("request received for esg userid", req.query.userid);
+    const auth = resolveAuthorizedUserId(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ message: auth.message, success: "false" });
+    }
+    const userId = auth.userId;
+
     try {
-      const key = generateKey(req);
-      const catchedesg = await redisClient.get(key);
-      console.log("catched esg data", catchedesg);
+      const key = generateKey(buildUserScopedRequest(req, userId));
+      const catchedesg = await safeGet(key);
       if (catchedesg) {
         const cachedData = JSON.parse(catchedesg);
-        console.log("in if block", cachedData);
-
         return res
           .status(200)
           .json({ message: "ESG", success: "true", ESG: cachedData });
       }
-      const ESG_DATA = await ESG.find({ user: req.query.userid });
-      await redisClient.set(key, JSON.stringify(ESG_DATA), { EX: 600 });
-      console.log("user coins data", ESG_DATA);
+      const ESG_DATA = await ESG.find({ user: userId });
+      await safeSet(key, JSON.stringify(ESG_DATA), { EX: 600 });
       return res
         .status(200)
         .json({ message: "ESG", success: "true", ESG: ESG_DATA });
     } catch (error) {
-      console.log(error);
+      console.error("Error fetching ESG data:", error?.name || "Error");
+      return res
+        .status(500)
+        .json({ message: "Internal server error", success: "false" });
     }
   },
 
   getCoins: async (req, res) => {
-    console.log("request received for coins userid", req.query.userid);
+    const auth = resolveAuthorizedUserId(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ message: auth.message, success: "false" });
+    }
+    const userId = auth.userId;
 
     try {
-      const key = generateKey(req);
-      const catchedesg = await redisClient.get(key);
-      console.log("catched esg data", catchedesg);
-      // if(catchedesg){
-      //   const cachedData = JSON.parse(catchedesg);
-      //   console.log("in if block", cachedData);
+      const key = generateKey(buildUserScopedRequest(req, userId));
+      await safeGet(key);
 
-      //   return res.status(200).json({ message : 'Coins ' ,success :'true', ecoCoins: cachedData})
-      // }
-
-      const user = await User.findOne({ _id: req.query.userid });
-      console.log("user coins are", user.echoCoins);
-    //   await redisClient.set(key, JSON.stringify(user.echoCoins));
+      const user = await User.findOne({ _id: userId });
+      if (!user) {
+        return res
+          .status(404)
+          .json({ message: "User not found", success: "false" });
+      }
       return res
         .status(200)
         .json({ message: "Coins ", success: "true", ecoCoins: user.echoCoins });
     } catch (error) {
-      console.log(error);
+      console.error("Error fetching coins:", error?.name || "Error");
+      return res
+        .status(500)
+        .json({ message: "Internal server error", success: "false" });
     }
   },
 };

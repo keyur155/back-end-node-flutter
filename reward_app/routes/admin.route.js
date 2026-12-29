@@ -1,24 +1,29 @@
 import express from 'express';
 import upload from '../middlewares/multer.js';
-import authMiddleware from '../middlewares/authMiddleware.js';
+import requireAdmin from '../middlewares/requireAdmin.js';
+import { adminLoginRateLimiter } from '../middlewares/otpRateLimiter.js';
 import adminController from '../controllers/admin.controller.js';
 
 const router = express.Router();
 
-router.get('/get-order-admin', authMiddleware, adminController.getOrderAdmin);
-router.post('/upload', authMiddleware, upload, adminController.uploadMedia);
-router.get('/get-categories', authMiddleware, adminController.getCategories);
-router.post('/category', authMiddleware, adminController.addCategory);
-router.delete('/delete-category', authMiddleware, adminController.deleteCategory);
-router.put('/update-category', authMiddleware, adminController.updateCategory);
-router.get('/get-product-info', authMiddleware, adminController.getProductinfo);
-router.post('/edit-product', authMiddleware, adminController.editProduct);
-router.post('/delete-product', authMiddleware, adminController.deleteProduct);
-router.post('/products', authMiddleware, adminController.product);
-router.get('/app-counter', authMiddleware, adminController.getAppCounter);
-router.get('/get-machine-data', authMiddleware, adminController.getMachineData);
-router.get('/get-machine-images', authMiddleware, adminController.getMachineImages);
-router.get('/get-filtered-data', authMiddleware, adminController.getFilteredData);
-router.get('/get-total-counter', authMiddleware, adminController.getTotalCounter);
+// Public admin login (rate-limited; authenticates against local Admin collection with bcrypt)
+router.post('/login', adminLoginRateLimiter, adminController.adminLogin);
+
+// Protected admin routes (strictly require signed admin JWT with role='admin'|'super admin')
+router.get('/get-order-admin', requireAdmin, adminController.getOrderAdmin);
+router.post('/upload', requireAdmin, upload, adminController.uploadMedia);
+router.get('/get-categories', requireAdmin, adminController.getCategories);
+router.post('/category', requireAdmin, adminController.addCategory);
+router.delete('/delete-category', requireAdmin, adminController.deleteCategory);
+router.put('/update-category', requireAdmin, adminController.updateCategory);
+router.get('/get-product-info', requireAdmin, adminController.getProductinfo);
+router.post('/edit-product', requireAdmin, adminController.editProduct);
+router.post('/delete-product', requireAdmin, adminController.deleteProduct);
+router.post('/products', requireAdmin, adminController.product);
+router.get('/app-counter', requireAdmin, adminController.getAppCounter);
+router.get('/get-machine-data', requireAdmin, adminController.getMachineData);
+router.get('/get-machine-images', requireAdmin, adminController.getMachineImages);
+router.get('/get-filtered-data', requireAdmin, adminController.getFilteredData);
+router.get('/get-total-counter', requireAdmin, adminController.getTotalCounter);
 
 export default router;

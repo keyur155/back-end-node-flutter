@@ -1,182 +1,200 @@
-
+import mongoose from 'mongoose';
 import OrderCounter from '../models/order_count.js';
+import Product from '../models/product_model.js';
 import UserPurchase from '../models/purchase_history.js';
 import User from '../models/user_model.js';
 import OrderGenerated from '../models/user_order.js';
-import redisService from '../Services/redisService.js';
-const { generateKey, redisClient } = redisService;
+import {
+  isValidObjectIdString,
+  parsePositiveSafeInt,
+  resolveAuthorizedUserId,
+} from '../utils/authUser.js';
+import { generateNextOrderId } from '../utils/orderCounter.js';
+import { runInTransaction } from '../utils/runInTransaction.js';
 
-const orderController = {
+const MAX_ORDER_QUANTITY = 100;
 
-    getOrders : async(req, res) => {
- console.log("request received for Order record", req.query.userid);
-     try {
-        // const userId = req.user._id;
-        // console.log(userId);
-        // const orders = await OrderGenerated.findById(userId);
-      //   const key = generateKey(req);
-      // const catchedesg = await redisClient.get(key);
-      // console.log("catched order data",catchedesg)
-      //   if(catchedesg){
-      //     const cachedData = JSON.parse(catchedesg);
-      //     console.log("in if block", cachedData);
-      //     if (Array.isArray(cachedData) && cachedData.length === 0) {
-      //       return res.status(404).json({ message: 'No order records found', success: 'true', cachedData });
-      //   }
-      //     return res.status(200).json({message: 'Order records retrieved successfully', success: 'true', cachedData})
-      //   }
-        const orders = await OrderGenerated.find({ user: req.query.userid });
-        // await redisClient.set(key ,JSON.stringify(orders))
-        console.log("orders are ",orders);
+class FinancialError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const findProductByIdentifier = async (ProductModel, rawProductId) => {
+  if (isValidObjectIdString(rawProductId)) {
+    return ProductModel.findById(rawProductId.trim());
+  }
+  if (typeof rawProductId === 'string' && rawProductId.trim()) {
+    return ProductModel.findOne({ productId: rawProductId.trim() });
+  }
+  if (typeof rawProductId === 'number' && Number.isSafeInteger(rawProductId) && rawProductId > 0) {
+    return ProductModel.findOne({ productId: String(rawProductId) });
+  }
+  return null;
+};
+
+const createOrderController = (overrides = {}) => {
+  const OrderCounterModel = overrides.OrderCounter ?? OrderCounter;
+  const ProductModel = overrides.Product ?? Product;
+  const UserPurchaseModel = overrides.UserPurchase ?? UserPurchase;
+  const UserModel = overrides.User ?? User;
+  const OrderGeneratedModel = overrides.OrderGenerated ?? OrderGenerated;
+  const withTransaction = overrides.runInTransaction ?? runInTransaction;
+
+  return {
+    getOrders: async (req, res) => {
+      const auth = resolveAuthorizedUserId(req);
+      if (!auth.ok) {
+        return res.status(auth.status).json({ message: auth.message, success: 'false' });
+      }
+      const userId = auth.userId;
+
+      try {
+        const orders = await OrderGeneratedModel.find({ user: userId });
 
         if (!orders || orders.length === 0) {
           return res.status(404).json({ message: 'No order records found for the user' });
         }
 
-        return res.status(200).json({ message: 'Order records retrieved successfully', success: 'true', orders });
+        return res
+          .status(200)
+          .json({ message: 'Order records retrieved successfully', success: 'true', orders });
       } catch (error) {
-        console.log(error);
+        console.error('Error fetching order records:', error?.name || 'Error');
         return res.status(500).json({ message: 'Internal server error' });
       }
     },
 
-    orderGenerated : async(req, res)=>{
- console.log("request received for Order", req.body);
+    orderGenerated: async (req, res) => {
+      const auth = resolveAuthorizedUserId(req);
+      if (!auth.ok) {
+        return res.status(auth.status).json({ message: auth.message, success: 'false' });
+      }
+      const userId = auth.userId;
 
-  try {
-    // Extract necessary fields from the request body
-    const {
-      product_id,
-      PhoneNumber,
-      purchase_order_name,
-      product_price,
-      address,
-      imagePath,
-      productName,
-      quantity,
-      size,
-      selectedColor
-    } = req.body;
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const {
+          product_id,
+          PhoneNumber,
+          purchase_order_name,
+          address,
+          imagePath,
+          quantity,
+          size,
+          selectedColor,
+        } = body;
 
-    // Ensure all required fields are provided
-    if (!product_id || !PhoneNumber || !product_price || !purchase_order_name || !address ||!imagePath || !productName) {
-      return res.status(400).json({ message: 'All fields are required' });
-    }
-    console.log("image path is",imagePath);
+        if (
+          product_id === undefined ||
+          product_id === null ||
+          product_id === '' ||
+          !PhoneNumber ||
+          !purchase_order_name ||
+          !address
+        ) {
+          return res.status(400).json({ message: 'All fields are required' });
+        }
 
-    const userId = req.query.userid;
-    const user = await User.findById(userId);
+        const parsedQuantity =
+          quantity === undefined || quantity === null || quantity === ''
+            ? 1
+            : parsePositiveSafeInt(quantity);
+        if (!parsedQuantity || parsedQuantity > MAX_ORDER_QUANTITY) {
+          return res.status(400).json({
+            message: `Quantity must be an integer between 1 and ${MAX_ORDER_QUANTITY}`,
+          });
+        }
 
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
+        // Authoritative server-side product & price lookup (ignores client product_price).
+        const product = await findProductByIdentifier(ProductModel, product_id);
+        if (!product) {
+          return res.status(404).json({ message: 'Product not found' });
+        }
 
-    if (user.echoCoins < product_price) {
-      return res.status(400).json({ message: 'Insufficient echoCoins' });
-    }
+        const unitPrice = Number(product.price);
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+          return res.status(400).json({ message: 'Invalid product price configuration' });
+        }
 
-    // Use MongoDB's atomic update operators to update user balance
-    const updatedUser = await User.findOneAndUpdate(
-      { _id: userId, echoCoins: { $gte: product_price } },
-      { $inc: { echoCoins: -product_price } },
-      { new: true }
-    );
+        const totalPrice = unitPrice * parsedQuantity;
+        if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+          return res.status(400).json({ message: 'Invalid order total' });
+        }
 
-    if (!updatedUser) {
-      return res.status(400).json({ message: 'Failed to update user balance' });
-    }
+        const result = await withTransaction(async (session) => {
+          const updatedUser = await UserModel.findOneAndUpdate(
+            { _id: userId, echoCoins: { $gte: totalPrice } },
+            { $inc: { echoCoins: -totalPrice } },
+            { new: true, session }
+          );
 
-    // Generate order ID
-    const today = new Date();
-    const dateString = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
+          if (!updatedUser) {
+            const existsQuery = UserModel.findById(userId);
+            const exists = existsQuery?.session
+              ? await existsQuery.session(session)
+              : await existsQuery;
+            if (!exists) {
+              throw new FinancialError(404, 'User not found');
+            }
+            throw new FinancialError(400, 'Insufficient echoCoins');
+          }
 
-    let orderCounter = await OrderCounter.findOne({ date: dateString });
+          const orderId = await generateNextOrderId(OrderCounterModel, { session });
+          const transaction_id = new mongoose.Types.ObjectId().toString();
+          const orderDate = new Date().toISOString();
 
-    if (!orderCounter) {
-      orderCounter = new OrderCounter({ date: dateString, count: 0 });
-    }
+          const order = new OrderGeneratedModel({
+            user: userId,
+            product_id,
+            order_id: orderId,
+            PhoneNumber,
+            imagePath: product.imageUrl || imagePath,
+            purchase_order_name,
+            address,
+            transaction_id,
+            product_price: totalPrice,
+            productName: product.name,
+            selectedColor,
+            size,
+            quantity: String(parsedQuantity),
+            Date: orderDate,
+          });
 
-    orderCounter.count += 1;
-    await OrderCounter.save();
+          const savedOrder = await order.save({ session });
 
-    // Construct order ID
-    const orderIdPrefix = `${today.getDate()}${today.getMonth() + 1}${today.getFullYear()}`;
-    const orderId = `${orderIdPrefix}${String(orderCounter.count).padStart(3, '0')}`;
+          const userPurchase = new UserPurchaseModel({
+            user: userId,
+            ecoCoins: totalPrice.toString(),
+            productName: product.name,
+            transaction_id,
+            createdAt: new Date(),
+          });
 
-    // Set voucher validity dates
-    const valid_from = new Date();
-    const valid_until = new Date();
-    valid_until.setDate(valid_from.getDate() + 7);
-    const order_id =  orderId;
-    const transaction_id = new mongoose.Types.ObjectId().toString();
-    const orderDate = new Date().toISOString();
+          await userPurchase.save({ session });
 
+          return { savedOrder, coins: updatedUser.echoCoins };
+        });
 
-    // const today = new Date();
-    // const dateString = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
-    
-    // let orderCounter = await OrderCounter.findOne({ date: dateString });
+        return res.status(201).json({
+          message: 'Order generated successfully',
+          success: 'true',
+          order: result.savedOrder,
+          coins: result.coins,
+        });
+      } catch (error) {
+        if (error instanceof FinancialError) {
+          return res.status(error.status).json({ message: error.message });
+        }
+        console.error('Error generating order:', error?.name || 'Error');
+        return res.status(500).json({ message: 'Internal server error' });
+      }
+    },
+  };
+};
 
-    // if (!orderCounter) {
-    //   orderCounter = new OrderCounter({ date: dateString, count: 0 });
-    // }
+const orderController = createOrderController();
 
-
-
-    // orderCounter.count += 1;
-    // await orderCounter.save();
-
-    // // const orderId = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}/${String(orderCounter.count).padStart(3, '0')}`;
-
-
-    // const orderId = `${orderIdPrefix}${String(orderCounter.count).padStart(3, '0')}`;
-
-    // // Generating IDs by default
-    // const order_id =  orderId;
-    // const transaction_id = new mongoose.Types.ObjectId().toString();
-    // const orderDate = new Date().toISOString();
-
-    // Create a new order
-    const order = new OrderGenerated({
-      user: userId,
-      product_id,
-      order_id,
-      PhoneNumber,
-      imagePath,
-      purchase_order_name,
-      address,
-      transaction_id,
-      product_price,
-      productName,
-      selectedColor,
-      size,
-      quantity,
-      Date: orderDate,
-    });
-
-    // Save the order to the database
-    const savedOrder = await order.save();
-
-        
-
-    const userPurchase = new UserPurchase({
-      user: userId,
-      ecoCoins: product_price.toString(),
-      productName: productName,
-      transaction_id: transaction_id,
-      createdAt: new Date()
-    });
-
-    await userPurchase.save();
-    console.log("Saved order:", savedOrder);
-    console.log("updated coins is ",updatedUser.echoCoins);
-    return res.status(201).json({ message: 'Order generated successfully', success: 'true', order: savedOrder ,coins:updatedUser.echoCoins });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: 'Internal server error' });
-  }
-    }
-}
-
-
+export { createOrderController, findProductByIdentifier };
 export default orderController;

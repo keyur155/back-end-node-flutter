@@ -6,6 +6,10 @@ const userSchema = new mongoose.Schema({
   email: { type: String, unique: true, sparse: true },
   otp: { type: String },
   otpExpiry: { type: Date },
+  otpBackend: { type: String, enum: ['redis', 'mongodb', null], default: null },
+  otpAttempts: { type: Number, default: 0 },
+  otpCooldownUntil: { type: Date },
+  otpResendLockUntil: { type: Date },
   echoCoins: {type: Number ,default: 0 },
   isGhost: { type: Boolean, default: true }
 //  status : {type: Boolean, require: true}

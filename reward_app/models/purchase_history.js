@@ -17,7 +17,7 @@ const userPurchaseSchema =new mongoose.Schema({
        },
     transaction_id:{
         type: String,
-        require: true,
+        required: true,
         unique: true
       },
     createdAt: {

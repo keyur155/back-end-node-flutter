@@ -25,7 +25,7 @@ import FundAccount from '../models/fund_account.js';
 import PaymentSuccess from '../models/payout.model.js';
 import paymentFailure from '../models/paymentFailure.model.js';
 // import { createClient } from 'redis';
-import Redis from 'ioredis';
+// import Redis from 'ioredis'; (unused legacy import removed in Batch 4)
 import redisService from '../Services/redisService.js';
 const { generateKey, redisClient, deleteKeysByPattern } = redisService;
 
@@ -155,47 +155,6 @@ router.post('/verifyOTP', async (req, res) => {
           return res.status(400).json({ message: 'OTP is required' });
       }
 
-	 
-       // ==========================
-      // 🔥 GOOGLE REVIEW BYPASS 🔥
-      // ==========================
-      if (phoneNumber === "9999999999" && otp === "0000") {
-
-          let demoUser = await User.findOne({ phoneNumber });
-
-          // ➤ If user doesn't exist, auto-create one
-          if (!demoUser) {
-              demoUser = new User({
-                  phoneNumber: "9999999999",
-                  email: email || "review@demo.com",
-                  countryCode: "+91",
-                  echoCoins: 0,
-                  createdFor: "google_review"
-              });
-              await demoUser.save();
-              console.log("✔ Demo User Created:", demoUser._id);
-          } else {
-              console.log("✔ Demo User Found:", demoUser._id);
-          }
-
-          const token = jwt.sign(
-              { userId: demoUser._id, phoneNumber },
-              process.env.JWT_SECRET,
-              { expiresIn: "24h" }
-          );
-
-          return res.status(200).json({
-              message: "OTP Verified (Google Review Bypass)",
-              success: 'true',
-              userId: demoUser._id,   // returns REAL ObjectId now
-              phoneNumber,
-              countryCode,
-              email: demoUser.email,
-              echoCoins: demoUser.echoCoins,
-              token
-          });
-      }
-
 
       let user;
       if (email) {
@@ -215,7 +174,6 @@ router.post('/verifyOTP', async (req, res) => {
       if (new Date() > user.otpExpiry) {
           return res.status(400).json({ message: 'OTP has expired' });
       }
-      console.log("user saved otp",user.otp);
       // OTP is valid
       user.otp = undefined;
       user.otpExpiry = undefined;
@@ -945,8 +903,8 @@ router.post('/transfer-cashback', async (req, res) => {
       },
       {
         auth: {
-          username: rzp_test_Hm2bEgLSzmFHRB,
-          password: QDyRlG7DBgSyuvjHtbRFpKri,
+          username: process.env.RAZORPAY_KEY_ID,
+          password: process.env.RAZORPAY_SECRET,
         },
       }
     );
@@ -1751,8 +1709,6 @@ router.post('/create-contact', async (req, res) => {
   // Construct the authorization header
   const apiKey = process.env.RAZORPAY_KEY_ID;
   const apiSecret = process.env.RAZORPAY_SECRET;
-  console.log('Razorpay Key ID:', process.env.RAZORPAY_KEY_ID);
-  console.log('Razorpay Secret:', process.env.RAZORPAY_SECRET);
 
   const authHeader = `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString('base64')}`;
 
@@ -1806,8 +1762,6 @@ router.post('/fund-account' ,async(req ,res) => {
   console.log("request received fund account",req.body);
   const apiKey = process.env.RAZORPAY_KEY_ID;
   const apiSecret = process.env.RAZORPAY_SECRET;
-  console.log('Razorpay Key ID:', process.env.RAZORPAY_KEY_ID);
-  console.log('Razorpay Secret:', process.env.RAZORPAY_SECRET);
   try {
   let fundAccount = await FundAccount.findOne({ contact: contact_id });
   if (fundAccount) {
@@ -1955,7 +1909,7 @@ router.post('/payout',async(req,res) =>{
 
 
 router.post('/index' ,AuthMiddleware,async(req,res)=>{
-console.log("request received for token check",req);
+console.log("request received for token check");
 res.status(200).json({ message: 'Token is valid', success: true });
 });
 

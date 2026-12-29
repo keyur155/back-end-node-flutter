@@ -11,7 +11,7 @@ const VoucherCreatedSchema = new mongoose.Schema({
      },
  voucher_id:{
     type: Number,
-    require : true
+    required: true
  },
  brand:{
     type: 'String',
@@ -31,12 +31,12 @@ const VoucherCreatedSchema = new mongoose.Schema({
  },
  order_id:{
     type:'String',
-    require :true,
+    required: true,
     unique: true
  },
   product_price :{
   type : Number,
-  require : true
+  required: true
   },
   valid_from: {
     type: Date,
@@ -48,7 +48,7 @@ valid_until: {
 },
  transaction_id:{
     type: String,
-    require: true,
+    required: true,
     unique: true
   },
   is_active: {
