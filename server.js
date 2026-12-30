@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import http from 'node:http';
+import path from 'node:path';
 import { loadEnv } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './reward_app/config/database.js';
 import { disconnectRedis, initRedis } from './reward_app/Services/redisService.js';
@@ -132,7 +133,11 @@ const startServer = async () => {
 
 import { fileURLToPath } from 'node:url';
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+// const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const executedFile = process.env.pm_exec_path || process.argv[1];
+const isMain =
+  executedFile &&
+  fileURLToPath(import.meta.url) === path.resolve(executedFile);
 if (isMain) {
   startServer().catch(async (error) => {
     if (error?.name === 'EnvValidationError') {
