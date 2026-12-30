@@ -112,7 +112,9 @@ const startServer = async () => {
   }
 
   await connectDatabase(env.mongo);
-  await initRedis(env.redis);
+  await initRedis(env.redis, {
+  required: env.nodeEnv === 'production' && env.redis.enabled,
+});
 
   const app = createApp({ ...env, logger: log });
   const server = applyServerLimits(http.createServer(app));

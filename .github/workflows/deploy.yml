@@ -1,0 +1,136 @@
+name: Deploy Production VPS
+
+on:
+  workflow_run:
+    workflows: ['CI Security Pipeline']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 'Commit SHA to deploy (leave empty for current HEAD)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Release-Based SSH Deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Only deploy when triggered manually OR when CI completed successfully on main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    environment: production
+
+    steps:
+      - name: Determine release commit
+        id: meta
+        env:
+          INPUT_SHA: ${{ inputs.release_sha }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          SHA="${INPUT_SHA:-${RUN_SHA:-${DEFAULT_SHA}}}"
+          if [[ ! "${SHA}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "ERROR: Invalid commit SHA format" >&2
+            exit 1
+          fi
+          SHORT_SHA="${SHA:0:12}"
+          TIMESTAMP="$(date -u +%Y%m%d%H%M%S)"
+          RELEASE_ID="${TIMESTAMP}-${SHORT_SHA}"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+
+      # TODO: Pin action versions to reviewed full commit SHAs before production lock-down.
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+          persist-credentials: false
+
+      - name: Package clean release tarball
+        env:
+          RELEASE_ID: ${{ steps.meta.outputs.release_id }}
+        run: |
+          ARCHIVE="/tmp/reatmos-api-${RELEASE_ID}.tar.gz"
+          tar -czf "${ARCHIVE}" \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='logs' \
+            --exclude='tests' \
+            --exclude='docs' \
+            --exclude='dist' \
+            --exclude='coverage' \
+            .
+          echo "archive=${ARCHIVE}" >> "$GITHUB_ENV"
+
+      - name: Configure SSH client securely
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${VPS_SSH_KEY}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload release archive and deploy script
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RELEASE_ID: ${{ steps.meta.outputs.release_id }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          scp -P "${PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "${archive}" \
+            "${VPS_USER}@${VPS_HOST}:/tmp/reatmos-api-${RELEASE_ID}.tar.gz"
+
+          scp -P "${PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            deploy/scripts/deploy-release.sh \
+            "${VPS_USER}@${VPS_HOST}:/tmp/deploy-release-${RELEASE_ID}.sh"
+
+      - name: Execute atomic release activation with health check & auto-rollback
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_APP_ROOT: ${{ secrets.VPS_APP_ROOT }}
+          RELEASE_ID: ${{ steps.meta.outputs.release_id }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          APP_ROOT="${VPS_APP_ROOT:-/var/www/reatmos-api}"
+          ssh -p "${PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "${VPS_USER}@${VPS_HOST}" \
+            "chmod 700 /tmp/deploy-release-${RELEASE_ID}.sh && \
+             APP_ROOT='${APP_ROOT}' \
+             RELEASE_ARCHIVE='/tmp/reatmos-api-${RELEASE_ID}.tar.gz' \
+             RELEASE_ID='${RELEASE_ID}' \
+             /tmp/deploy-release-${RELEASE_ID}.sh"
+
+      - name: Clean up temporary files on runner and VPS
+        if: always()
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RELEASE_ID: ${{ steps.meta.outputs.release_id }}
+        run: |
+          rm -f ~/.ssh/id_ed25519 "${archive:-/tmp/none}"
+          if [[ -n "${VPS_HOST:-}" && -n "${VPS_USER:-}" && -n "${RELEASE_ID:-}" ]]; then
+            ssh -p "${VPS_PORT:-22}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+              "${VPS_USER}@${VPS_HOST}" \
+              "rm -f /tmp/reatmos-api-${RELEASE_ID}.tar.gz /tmp/deploy-release-${RELEASE_ID}.sh" || true
+          fi

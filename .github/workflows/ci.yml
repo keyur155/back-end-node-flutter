@@ -1,0 +1,108 @@
+name: CI Security Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - staging-work
+      - 'refactor/**'
+  pull_request:
+    branches:
+      - main
+      - staging-work
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Syntax, Tests & Dependency Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # TODO: Pin action versions to reviewed full commit SHAs before production lock-down.
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Verify no .env files are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "ERROR: Tracked environment secret file detected!" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies strictly from lockfile
+        run: npm ci
+
+      - name: Run syntax check
+        run: npm run lint:syntax
+
+      - name: Run automated tests
+        env:
+          NODE_ENV: test
+        run: npm test
+
+      - name: Audit production dependencies (fail on critical)
+        run: npm audit --omit=dev --audit-level=critical
+
+      - name: Audit all dependencies (report high+)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+      - name: Build release tarball artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p dist
+          tar -czf dist/reatmos-api-${{ github.sha }}.tar.gz \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='logs' \
+            --exclude='tests' \
+            --exclude='docs' \
+            --exclude='dist' \
+            --exclude='coverage' \
+            .
+          ls -lh dist/reatmos-api-${{ github.sha }}.tar.gz
+
+      - name: Upload release artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reatmos-api-${{ github.sha }}
+          path: dist/reatmos-api-${{ github.sha }}.tar.gz
+          retention-days: 14
+          if-no-files-found: error
+
+  secret-scan:
+    name: Secret Scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history for secret scanning
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Note: Private org repos require GITLEAKS_LICENSE; personal repos are free.
