@@ -21,15 +21,17 @@ set -euo pipefail
 #   ./deploy-release.sh
 # =============================================================================
 
-APP_ROOT="${APP_ROOT:-/var/www/reatmos-api}"
+APP_ROOT="${APP_ROOT:-/srv/reatmos}"
 RELEASE_ARCHIVE="${RELEASE_ARCHIVE:?RELEASE_ARCHIVE is required}"
 RELEASE_ID="${RELEASE_ID:?RELEASE_ID is required}"
 KEEP_RELEASES="${KEEP_RELEASES:-5}"
-PM2_APP_NAME="${PM2_APP_NAME:-reatmos-api}"
+# change once testing done with reatmos
+PM2_APP_NAME="${PM2_APP_NAME:-reatmos-testing}"
 HEALTH_HOST="${HEALTH_HOST:-127.0.0.1}"
-HEALTH_PORT="${HEALTH_PORT:-3000}"
+HEALTH_PORT="${HEALTH_PORT:-3001}"
 HEALTH_RETRIES="${HEALTH_RETRIES:-15}"
 HEALTH_INTERVAL_SEC="${HEALTH_INTERVAL_SEC:-2}"
+ENV_FILE="${ENV_FILE:-testing.env}"
 
 RELEASES_DIR="${APP_ROOT}/releases"
 SHARED_DIR="${APP_ROOT}/shared"
@@ -67,8 +69,8 @@ if [[ ! -f "${RELEASE_ARCHIVE}" ]]; then
   exit 1
 fi
 
-if [[ ! -f "${SHARED_DIR}/.env" ]]; then
-  echo "Missing shared environment file: ${SHARED_DIR}/.env" >&2
+if [[ ! -f "${SHARED_DIR}/${ENV_FILE}" ]]; then
+  echo "Missing shared environment file: ${SHARED_DIR}/${ENV_FILE}" >&2
   exit 1
 fi
 
@@ -89,7 +91,7 @@ mkdir -p "${TARGET_DIR}"
 tar -xzf "${RELEASE_ARCHIVE}" -C "${TARGET_DIR}"
 
 # Link shared runtime assets (never print .env contents)
-ln -sfn "${SHARED_DIR}/.env" "${TARGET_DIR}/.env"
+ln -sfn "${SHARED_DIR}/${ENV_FILE}" "${TARGET_DIR}/.env"
 ln -sfn "${SHARED_DIR}/logs" "${TARGET_DIR}/logs"
 mkdir -p "${TARGET_DIR}/reward_app"
 ln -sfn "${SHARED_DIR}/uploads" "${TARGET_DIR}/reward_app/uploads"

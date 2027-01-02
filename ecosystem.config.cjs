@@ -3,7 +3,7 @@
 module.exports = {
   apps: [
     {
-      name: 'reatmos-api',
+      name: 'reatmos-testing',
       script: 'server.js',
       cwd: __dirname,
       instances: 1,
@@ -14,7 +14,7 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         HOST: '127.0.0.1',
-        PORT: 3000,
+        PORT: 3001,
         TRUST_PROXY: '1',
         LOG_LEVEL: 'info',
         LOG_FORMAT: 'json',
