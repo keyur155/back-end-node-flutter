@@ -119,32 +119,53 @@ const createAuthController = (overrides = {}) => {
         }
 
         let user;
-        if (phoneNumber) {
-          // Phone present: atomic find-or-create keyed by phoneNumber only.
-          user = await userModel.findOneAndUpdate(
-            { phoneNumber },
-            {
-              $setOnInsert: {
-                phoneNumber,
-                countryCode,
-                isGhost: true,
-              },
-              ...(email && { $set: { email } }),
-            },
-            {
-              new: true,
-              upsert: true,
-            }
-          );
-        } else {
-          // Email-only login: never upsert with undefined phoneNumber.
-          user = await userModel.findOne({ email });
-          if (!user) {
-            return res.status(400).json({
-              message: 'Phone number is required to register a new account',
-            });
-          }
-        }
+
+if (phoneNumber && email) {
+  // Both identifiers provided: they MUST match the same account.
+  user = await userModel.findOne({
+    phoneNumber,
+    email,
+  });
+
+  if (!user) {
+    const phoneUser = await userModel.findOne({ phoneNumber });
+    const emailUser = await userModel.findOne({ email });
+
+    if (phoneUser || emailUser) {
+      return res.status(409).json({
+        message: 'Phone number and email do not match the same account.',
+      });
+    }
+
+    // Neither identifier exists: create a new account.
+    user = await userModel.create({
+      phoneNumber,
+      email,
+      countryCode,
+      isGhost: true,
+    });
+  }
+} else if (phoneNumber) {
+  // Phone-only login.
+  user = await userModel.findOne({ phoneNumber });
+
+  if (!user) {
+    user = await userModel.create({
+      phoneNumber,
+      countryCode,
+      isGhost: true,
+    });
+  }
+} else if (email) {
+  // Email-only login.
+  user = await userModel.findOne({ email });
+
+  if (!user) {
+    return res.status(400).json({
+      message: 'Phone number is required to register a new account.',
+    });
+  }
+}
 
         // Determine OTP delivery target & type.
         let target;
