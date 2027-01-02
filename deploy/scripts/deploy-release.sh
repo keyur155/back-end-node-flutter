@@ -121,19 +121,46 @@ switch_release() {
 
 reload_pm2() {
   if pm2 describe "${PM2_APP_NAME}" >/dev/null 2>&1; then
-    pm2 reload "${CURRENT_LINK}/ecosystem.config.cjs" --update-env
-  else
-    pm2 start "${CURRENT_LINK}/ecosystem.config.cjs"
+    log "Stopping existing PM2 process: ${PM2_APP_NAME}"
+    pm2 delete "${PM2_APP_NAME}"
   fi
+
+  log "Starting PM2 from ${CURRENT_LINK}"
+  pm2 start "${CURRENT_LINK}/ecosystem.config.cjs" --update-env
   pm2 save >/dev/null
+
+  local expected_dir
+  local pid
+  local actual_dir
+
+  expected_dir="$(readlink -f "${CURRENT_LINK}")"
+  pid="$(pm2 pid "${PM2_APP_NAME}")"
+
+  if [[ -z "${pid}" || ! "${pid}" =~ ^[0-9]+$ || ! -d "/proc/${pid}" ]]; then
+    log "ERROR: PM2 process is not running. PID=${pid}"
+    return 1
+  fi
+
+  actual_dir="$(readlink -f "/proc/${pid}/cwd")"
+
+  if [[ "${actual_dir}" != "${expected_dir}" ]]; then
+    log "ERROR: PM2 directory mismatch"
+    log "Expected: ${expected_dir}"
+    log "Actual: ${actual_dir}"
+    return 1
+  fi
+
+  log "PM2 release directory verified: ${actual_dir}"
 }
+
 
 rollback() {
   if [[ -n "${PREVIOUS_TARGET}" && -d "${PREVIOUS_TARGET}" ]]; then
     log "ROLLBACK: Reverting current symlink to ${PREVIOUS_TARGET}"
+
     switch_release "${PREVIOUS_TARGET}"
-    reload_pm2
-    if check_health "/health/live" && check_health "/health/ready"; then
+
+    if reload_pm2 && check_health "/health/live" && check_health "/health/ready"; then
       log "ROLLBACK: Previous release is healthy"
     else
       log "ROLLBACK WARNING: Previous release health check failed — manual intervention required"
@@ -145,7 +172,12 @@ rollback() {
 
 log "Activating release ${RELEASE_ID}"
 switch_release "${TARGET_DIR}"
-reload_pm2
+
+if ! reload_pm2; then
+  log "ERROR: PM2 failed to start or release directory verification failed"
+  rollback
+  exit 1
+fi
 
 log "Verifying /health/live"
 if ! check_health "/health/live"; then
