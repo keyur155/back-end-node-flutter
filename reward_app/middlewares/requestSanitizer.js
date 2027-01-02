@@ -13,7 +13,13 @@ const hasUnsafeKey = (value, depth = 0) => {
   }
 
   for (const key of Object.keys(value)) {
-    if (PROTECTED_KEYS.has(key) || key.startsWith('$') || key.includes('.')) {
+    if (
+      PROTECTED_KEYS.has(key) ||
+      key.includes('$') ||
+      key.includes('.') ||
+      key.includes('[') ||
+      key.includes(']')
+    ) {
       return true;
     }
     if (hasUnsafeKey(value[key], depth + 1)) {
