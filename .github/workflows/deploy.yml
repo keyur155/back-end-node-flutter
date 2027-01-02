@@ -96,6 +96,12 @@ jobs:
         run: |
           PORT="${VPS_PORT:-22}"
 
+          if [[ -z "${VPS_HOST}" || -z "${VPS_USER}" ]]; then
+            echo "ERROR: VPS_HOST or VPS_USER secret is empty. Check Repository secrets and the testing environment."
+            exit 1
+          fi
+
+
           scp -P "${PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "${archive}" \
             "${VPS_USER}@${VPS_HOST}:/tmp/reatmos-api-${RELEASE_ID}.tar.gz"
